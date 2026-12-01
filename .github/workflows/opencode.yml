@@ -197,3 +197,22 @@ jobs:
           ./install.ps1 -Uninstall -NoPathUpdate
           if (Test-Path "$env:XDG_CONFIG_HOME\opencode\skills\indian-tax-drafting") { throw "uninstall failed under 5.1" }
           "PowerShell $($PSVersionTable.PSVersion) install/uninstall OK"
+
+      # The default install adds its helper directory to the user PATH; that is
+      # what makes `itd-pair-docx` callable. Prove it is added, then removed.
+      - name: PATH integration
+        shell: powershell
+        run: |
+          $env:XDG_CONFIG_HOME = "$env:RUNNER_TEMP\ocpath"
+          $env:XDG_BIN_HOME = "$env:RUNNER_TEMP\ocpath-bin"
+          $before = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($before -like "*$env:XDG_BIN_HOME*") { throw "test bin dir already on PATH" }
+          ./install.ps1
+          $after = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($after -notlike "*$env:XDG_BIN_HOME*") { throw "bin dir not added to the user PATH" }
+          $record = Get-Content "$env:XDG_CONFIG_HOME\opencode\skills\indian-tax-drafting\installed.json" -Raw | ConvertFrom-Json
+          if ($record.path_added -ne $true) { throw "installed.json does not record the PATH change" }
+          ./install.ps1 -Uninstall
+          $final = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($final -like "*$env:XDG_BIN_HOME*") { throw "bin dir not removed from the user PATH" }
+          "PATH add/remove OK"

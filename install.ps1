@@ -340,9 +340,9 @@ function Test-PythonLauncher {
 }
 
 function Resolve-Python {
-    # The py launcher is the most reliable route to Python 3 on Windows; POSIX
-    # hosts usually expose python3 only (or a stale "python"), so try it first
-    # there. Mirrors the python3-first order of install.sh.
+    # Prefer an interpreter that can actually import python-docx: the wrapper
+    # and the table-width fix both need it. Fall back to any working Python so
+    # the install still completes and the report can say what is missing.
     $candidates = @()
     if ($OnWindows) {
         $candidates += [pscustomobject]@{ Command = 'py'; Prefix = @('-3') }
@@ -350,8 +350,13 @@ function Resolve-Python {
         $candidates += [pscustomobject]@{ Command = 'python3'; Prefix = @() }
     }
     $candidates += [pscustomobject]@{ Command = 'python'; Prefix = @() }
-    $candidates += [pscustomobject]@{ Command = 'python3'; Prefix = @() }
+    if (-not $OnWindows) {
+        $candidates += [pscustomobject]@{ Command = 'py'; Prefix = @('-3') }
+    } else {
+        $candidates += [pscustomobject]@{ Command = 'python3'; Prefix = @() }
+    }
 
+    $available = @()
     foreach ($candidate in $candidates) {
         if (-not (Test-CommandExists $candidate.Command)) { continue }
         if (-not (Test-PythonLauncher -Command $candidate.Command -LauncherArguments $candidate.Prefix)) { continue }
@@ -359,12 +364,28 @@ function Resolve-Python {
         if ($candidate.Prefix.Count -gt 0) {
             $display = $candidate.Command + ' ' + ($candidate.Prefix -join ' ')
         }
-        return [pscustomobject]@{
+        $available += [pscustomobject]@{
             Command  = $candidate.Command
             Prefix   = @($candidate.Prefix)
             Display  = $display
             Resolved = $true
+            HasDocx  = $false
         }
+    }
+
+    foreach ($candidate in $available) {
+        if (Test-PythonModule -Module 'docx' -PythonCommand $candidate.Command -PythonPrefix $candidate.Prefix) {
+            return [pscustomobject]@{
+                Command  = $candidate.Command
+                Prefix   = @($candidate.Prefix)
+                Display  = $candidate.Display
+                Resolved = $true
+                HasDocx  = $true
+            }
+        }
+    }
+    if ($available.Count -gt 0) {
+        return $available[0]
     }
 
     return [pscustomobject]@{
@@ -372,6 +393,7 @@ function Resolve-Python {
         Prefix   = @()
         Display  = 'python'
         Resolved = $false
+        HasDocx  = $false
     }
 }
 
@@ -411,7 +433,7 @@ function Write-DependencyReport {
     }
 
     $python = Resolve-Python
-    if (Test-PythonModule -Module 'docx' -PythonCommand $python.Command -PythonPrefix $python.Prefix) {
+    if ($python.HasDocx) {
         Write-Host '  python-docx : present'
     } else {
         Write-Host '  python-docx : MISSING - table-width fix unavailable'
@@ -692,6 +714,7 @@ try {
     } else {
         Invoke-Install
     }
+    exit 0
 } catch {
     [Console]::Error.WriteLine('ERROR: ' + $_.Exception.Message)
     exit 1

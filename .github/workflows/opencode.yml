@@ -180,3 +180,20 @@ jobs:
           if (Test-Path "$env:XDG_CONFIG_HOME\opencode\skills\cit-appeals-form-35-draft") { throw "skill not removed" }
           if (Test-Path "$env:XDG_CONFIG_HOME\opencode\agents\drafter.md") { throw "agent not removed" }
           "uninstall OK"
+
+      # Windows 10/11 ship Windows PowerShell 5.1 as the default shell, so run
+      # the real install and uninstall under it, not just a parse check.
+      - name: Install and uninstall under Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $env:XDG_CONFIG_HOME = "$env:RUNNER_TEMP\oc51"
+          $env:XDG_BIN_HOME = "$env:RUNNER_TEMP\oc51-bin"
+          ./install.ps1 -NoPathUpdate
+          if (-not (Test-Path "$env:XDG_CONFIG_HOME\opencode\skills\indian-tax-drafting\SKILL.md")) { throw "skill missing under 5.1" }
+          if (-not (Test-Path "$env:XDG_CONFIG_HOME\opencode\agents\reader.md")) { throw "agent missing under 5.1" }
+          if (-not (Test-Path "$env:XDG_BIN_HOME\itd-pair-docx.cmd")) { throw "wrapper missing under 5.1" }
+          $hits = Get-ChildItem "$env:XDG_CONFIG_HOME\opencode" -Recurse -Include *.md,*.json | Select-String -SimpleMatch '@PLUGIN_ROOT@'
+          if ($hits) { throw "unresolved token under 5.1" }
+          ./install.ps1 -Uninstall -NoPathUpdate
+          if (Test-Path "$env:XDG_CONFIG_HOME\opencode\skills\indian-tax-drafting") { throw "uninstall failed under 5.1" }
+          "PowerShell $($PSVersionTable.PSVersion) install/uninstall OK"

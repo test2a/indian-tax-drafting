@@ -113,24 +113,6 @@ jobs:
       - name: Cross-platform test suite
         run: python3 scripts/test-opencode-port.py
 
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install pandoc
-        run: brew install pandoc
-
-      - name: Install python-docx
-        run: python3 -m pip install --quiet python-docx
-
-      - name: Cross-platform test suite
-        run: python3 scripts/test-opencode-port.py
-
   windows:
     runs-on: windows-latest
     steps:

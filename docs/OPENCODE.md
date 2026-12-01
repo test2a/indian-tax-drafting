@@ -178,8 +178,10 @@ python3 scripts/test-opencode-port.py
 
 It checks the manifest, generated frontmatter, token placement, that `dist/` is reproducible, the
 install/uninstall round trip, wrapper contents, and a real Markdown → `.docx` conversion (skipped with
-a message when pandoc is absent). CI runs it on all three platforms, plus a PowerShell 5.1 parse
-check and a CMD-driven conversion on Windows.
+a message when pandoc is absent). CI runs it on Linux and Windows, plus a PowerShell 5.1 parse check
+and a CMD-driven conversion on Windows. macOS shares the POSIX installer and pairer exercised on
+Linux, so run the suite locally there (it has no platform-specific code); CI omits a macOS runner
+because those jobs are frequently cancelled while queued.
 
 ## Troubleshooting
 

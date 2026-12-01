@@ -212,10 +212,19 @@ def apply_table_fix(module_path, output_docx):
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
 
+    usage = "Usage: pair_md_to_docx.py <input.md> [<reference.docx>] [<output.docx>]"
+
     if not args:
-        print("Usage: pair_md_to_docx.py <input.md> [<reference.docx>] [<output.docx>]",
-              file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 1
+
+    if len(args) == 1 and args[0] in ("-h", "--help", "/?"):
+        print(usage)
+        print()
+        print("Converts a Markdown draft to a filed-style .docx using the shipped")
+        print("reference.docx, then applies the table-width fix. Requires pandoc")
+        print("and python-docx. On Windows use: py -3 pair_md_to_docx.py ...")
+        return 0
 
     input_md = Path(args[0]).expanduser()
     reference_arg = args[1] if len(args) > 1 else ""

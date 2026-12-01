@@ -39,6 +39,37 @@ This plugin is part of the [wolfgang_rush plugin family](https://github.com/Wolf
 /plugin install indian-tax-drafting@wolfgang-rush
 ```
 
+### OpenCode (this fork)
+
+This fork adds a ready-to-install **OpenCode** build in `dist/opencode/`. It is generated from the same skill and agent sources, so the Claude plugin is untouched and both targets stay in step. Nothing in this fork is required if you use Claude Code.
+
+```bash
+git clone https://github.com/test2a/indian-tax-drafting.git
+cd indian-tax-drafting
+./install.sh
+```
+
+On Windows (PowerShell 5.1 or later):
+
+```powershell
+git clone https://github.com/test2a/indian-tax-drafting.git
+cd indian-tax-drafting
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Then in OpenCode: `"draft a Form 35 CIT(A) appeal"`, or load the `indian-tax-drafting` skill to run the full six-stage pipeline.
+
+| Command | Effect |
+| --- | --- |
+| `./install.sh` / `.\install.ps1` | install or reinstall into `~/.config/opencode` |
+| `--dry-run` / `-DryRun` | print every change, write nothing |
+| `--uninstall` / `-Uninstall` | remove the port, restoring anything it replaced |
+
+The installer manages only the directories it names in `dist/opencode/MANIFEST.json`; your own skills and agents are left alone, and any colliding file is backed up first. See [docs/OPENCODE.md](docs/OPENCODE.md) for the port's layout, its maintenance contract, and how to regenerate `dist/` after syncing upstream.
+
+> **Note on this fork:** the OpenCode port is an addition by [@test2a](https://github.com/test2a). Upstream is [Wolfgangrush/indian-tax-drafting](https://github.com/Wolfgangrush/indian-tax-drafting) (MIT); the licence and notices are unchanged.
+
+
 **Via Claude Desktop:** see the [Installation](#installation) section below for the `.zip` upload flow.
 
 ---

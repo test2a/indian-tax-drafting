@@ -1,0 +1,198 @@
+name: Validate OpenCode port
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  dist-in-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild the OpenCode tree
+        run: python3 scripts/build-opencode.py
+
+      - name: Fail if the committed dist/ is stale
+        run: |
+          if ! git diff --quiet -- dist; then
+            echo "::error::dist/opencode is out of date. Run 'python3 scripts/build-opencode.py' and commit the result."
+            git --no-pager diff --stat -- dist
+            exit 1
+          fi
+          echo "dist/opencode matches the sources"
+
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: Validate generated frontmatter and layout
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+          import yaml
+
+          dist = pathlib.Path("dist/opencode")
+          errors = []
+
+          manifest = json.loads((dist / "MANIFEST.json").read_text(encoding="utf-8"))
+          skill_ids = {s["id"] for s in manifest["skills"]}
+          agent_ids = {a["id"] for a in manifest["agents"]}
+
+          if len(skill_ids) < 13:
+              errors.append(f"expected at least 13 skills, found {len(skill_ids)}")
+          if agent_ids != {"reader", "format", "drafter", "verifier", "refiner", "overseer"}:
+              errors.append(f"unexpected agent set: {sorted(agent_ids)}")
+
+          for path in sorted(dist.glob("skills/*/SKILL.md")):
+              text = path.read_text(encoding="utf-8")
+              if not text.startswith("---\n") or "\n---" not in text[4:]:
+                  errors.append(f"{path}: missing frontmatter")
+                  continue
+              meta = yaml.safe_load(text[4:text.find("\n---", 4)])
+              if not isinstance(meta, dict) or not meta.get("description"):
+                  errors.append(f"{path}: needs a description")
+              if "CLAUDE_PLUGIN_ROOT" in text:
+                  errors.append(f"{path}: unresolved CLAUDE_PLUGIN_ROOT")
+
+          for path in sorted(dist.glob("agents/*.md")):
+              text = path.read_text(encoding="utf-8")
+              meta = yaml.safe_load(text[4:text.find("\n---", 4)])
+              if meta.get("mode") != "subagent":
+                  errors.append(f"{path}: mode must be subagent")
+              if not isinstance(meta.get("permissions"), list):
+                  errors.append(f"{path}: permissions must be a list")
+              else:
+                  actions = {rule["action"] for rule in meta["permissions"]}
+                  if "subagent" not in actions:
+                      errors.append(f"{path}: must deny subagent launches")
+              if "CLAUDE_PLUGIN_ROOT" in text:
+                  errors.append(f"{path}: unresolved CLAUDE_PLUGIN_ROOT")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print(f"OK: {len(skill_ids)} skills, {len(agent_ids)} agents")
+          PY
+
+      - name: Shellcheck the installer
+        run: shellcheck --severity=warning install.sh
+
+      - name: Installer smoke test
+        run: |
+          set -euo pipefail
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/oc"
+          export XDG_BIN_HOME="$RUNNER_TEMP/oc-bin"
+          ./install.sh
+          test -f "$XDG_CONFIG_HOME/opencode/skills/cit-appeals-form-35-draft/SKILL.md"
+          test -f "$XDG_CONFIG_HOME/opencode/agents/drafter.md"
+          test -f "$XDG_BIN_HOME/itd-pair-docx"
+          if grep -rq '@PLUGIN_ROOT@' "$XDG_CONFIG_HOME"; then
+            echo "::error::unresolved @PLUGIN_ROOT@ after install"
+            exit 1
+          fi
+          ./install.sh --uninstall
+          test ! -d "$XDG_CONFIG_HOME/opencode/skills/cit-appeals-form-35-draft"
+          test ! -f "$XDG_CONFIG_HOME/opencode/agents/drafter.md"
+          echo "install/uninstall round trip OK"
+
+      - name: Cross-platform test suite
+        run: python3 scripts/test-opencode-port.py
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pandoc
+        run: brew install pandoc
+
+      - name: Install python-docx
+        run: python3 -m pip install --quiet python-docx
+
+      - name: Cross-platform test suite
+        run: python3 scripts/test-opencode-port.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --quiet python-docx
+          choco install pandoc -y --no-progress
+
+      - name: Check the installer parses under Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Host $_ }; throw "install.ps1 has parse errors" }
+          "install.ps1 parses under PowerShell $($PSVersionTable.PSVersion)"
+
+      - name: Install the port
+        shell: pwsh
+        run: |
+          $env:XDG_CONFIG_HOME = "$env:RUNNER_TEMP\oc"
+          $env:XDG_BIN_HOME = "$env:RUNNER_TEMP\oc-bin"
+          "XDG_CONFIG_HOME=$env:XDG_CONFIG_HOME" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "XDG_BIN_HOME=$env:XDG_BIN_HOME" | Out-File -FilePath $env:GITHUB_ENV -Append
+          ./install.ps1 -NoPathUpdate
+
+      - name: Verify layout and token resolution
+        shell: pwsh
+        run: |
+          $cfg = "$env:XDG_CONFIG_HOME\opencode"
+          if (-not (Test-Path "$cfg\skills\cit-appeals-form-35-draft\SKILL.md")) { throw "skill missing" }
+          if (-not (Test-Path "$cfg\agents\drafter.md")) { throw "agent missing" }
+          if (-not (Test-Path "$env:XDG_BIN_HOME\itd-pair-docx.cmd")) { throw "wrapper missing" }
+          $hits = Get-ChildItem $cfg -Recurse -Include *.md,*.json |
+                  Select-String -SimpleMatch '@PLUGIN_ROOT@'
+          if ($hits) { throw "unresolved @PLUGIN_ROOT@: $($hits.Path -join ', ')" }
+
+      - name: Convert a document end to end
+        shell: cmd
+        run: |
+          echo # FORM 35> "%TEMP%\sample.md"
+          echo.>> "%TEMP%\sample.md"
+          echo ^| Field ^| Value ^|>> "%TEMP%\sample.md"
+          echo ^| --- ^| --- ^|>> "%TEMP%\sample.md"
+          echo ^| PAN ^| [PAN] ^|>> "%TEMP%\sample.md"
+          call "%XDG_BIN_HOME%\itd-pair-docx.cmd" "%TEMP%\sample.md"
+          if not exist "%TEMP%\sample.docx" exit /b 1
+
+      - name: Cross-platform test suite
+        shell: pwsh
+        run: python scripts/test-opencode-port.py
+
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          ./install.ps1 -Uninstall -NoPathUpdate
+          if (Test-Path "$env:XDG_CONFIG_HOME\opencode\skills\cit-appeals-form-35-draft") { throw "skill not removed" }
+          if (Test-Path "$env:XDG_CONFIG_HOME\opencode\agents\drafter.md") { throw "agent not removed" }
+          "uninstall OK"

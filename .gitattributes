@@ -1,0 +1,25 @@
+# Line endings matter more here than in most repos: the same checkout is
+# installed on Linux, macOS and Windows, and a Windows user running
+# `.\install.ps1` or the generated `itd-pair-docx.cmd` must not receive
+# LF-only files that CMD and PowerShell 5.1 misread.
+
+# PowerShell scripts and batch wrappers must be CRLF on Windows. Writing them
+# CRLF in the repo is safe on every platform and does not depend on a user's
+# core.autocrlf setting.
+*.ps1         text eol=crlf
+*.cmd         text eol=crlf
+*.bat         text eol=crlf
+
+# POSIX scripts must stay LF, otherwise bash fails with a ^M interpreter error,
+# including when run under Git Bash or WSL on Windows. The API lets a
+# checked-out copy be treated as executable.
+*.sh          text eol=lf
+*.command     text eol=lf
+
+# Binary assets: never apply text normalisation.
+*.docx        binary
+*.pdf         binary
+*.png         binary
+*.jpg         binary
+*.jpeg        binary
+*.gif         binary
